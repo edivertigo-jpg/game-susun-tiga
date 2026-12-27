@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Susun Tiga Keluarga</title>
+<meta name="theme-color" content="#3d1f6e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+*{box-sizing:border-box;margin:0;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;background:#3d1f6e radial-gradient(circle at 50% 0,#7b3fb5,#2a124f 70%);color:#fff;font-family:"Arial Rounded MT Bold","Trebuchet MS",system-ui,sans-serif}
+main{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:env(safe-area-inset-top) 8px env(safe-area-inset-bottom)}
+#hud{display:flex;gap:8px;width:var(--w)}
+#hud div{flex:1;background:#0004;border-radius:14px;padding:6px;text-align:center;font-size:12px}
+#hud b{display:block;font-size:24px;color:#ffd43b}
+#bar{width:var(--w);height:14px;background:#0005;border-radius:9px;overflow:hidden}
+#fill{height:100%;width:0;background:linear-gradient(90deg,#ffd43b,#ff6b9a);transition:width .3s}
+:root{--w:min(96vw,480px,calc((100vh - 200px) * .875));--s:calc(var(--w) / 7)}
+#board{position:relative;width:var(--w);height:calc(var(--s) * 8);touch-action:none;background:#0004;border-radius:14px;overflow:hidden}
+.t{position:absolute;left:0;top:0;width:var(--s);height:var(--s);padding:2px;transform:translate(calc(var(--x) * var(--s)),calc(var(--y) * var(--s)));transition:transform .22s ease-in,opacity .2s,scale .2s}
+.t i{display:block;width:100%;height:100%;border-radius:28%;background:var(--c) center bottom/contain no-repeat;background-image:var(--img);box-shadow:inset 0 -4px #0003,inset 0 3px #fff5}
+.sel i{outline:4px solid #fff;outline-offset:-3px}
+.gone{opacity:0;scale:1.5}
+.bom i{box-shadow:0 0 0 3px #fff inset,0 0 14px 4px #ffd43b inset}
+.bom::after,.pel::after{content:"💣";position:absolute;right:0;top:0;font-size:calc(var(--s) * .38)}
+.pel i{background-color:#fff;animation:pu 1s infinite alternate}
+.pel::after{content:"🌈"}
+.hint i{animation:wig .5s infinite alternate}
+@keyframes wig{to{transform:rotate(9deg) scale(1.08)}}
+@keyframes pu{to{filter:hue-rotate(180deg) brightness(.85)}}
+#pop{position:fixed;left:50%;top:45%;width:min(70vw,300px);translate:-50% -50%;pointer-events:none;opacity:0;scale:.3;transition:.25s cubic-bezier(.3,1.8,.5,1);filter:drop-shadow(0 8px 20px #000a)}
+#pop.on{opacity:1;scale:1}
+.panel{position:fixed;inset:0;background:#1d0b38ee;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px;text-align:center}
+[hidden]{display:none!important}
+.panel img{width:min(60vw,220px)}
+h1{color:#ffd43b;font-size:32px}
+button{font:inherit;font-size:20px;color:#fff;background:#e8447a;border:0;border-bottom:5px solid #a52252;border-radius:16px;padding:12px 40px}
+button.kecil{font-size:14px;background:#5b3a94;border-color:#3d2568;padding:8px 18px}
+</style></head><body>
+<main>
+<div id="hud"><div>Level<b id="lv"></b></div><div>Sisa langkah<b id="mv"></b></div><div>Skor / target<b id="sc"></b></div></div>
+<div id="bar"><div id="fill"></div></div>
+<div id="board"></div>
+<div style="display:flex;gap:8px"><button class="kecil" id="snd">Suara: nyala</button><button class="kecil" id="mus">Musik: nyala</button></div>
+</main>
+<img id="pop" alt="">
+<div class="panel" id="panel"><h1 id="title">Susun Tiga Keluarga</h1><img id="face" alt="">
+<p id="msg">Geser wajah sampai 3 yang sama berjejer.<br>4 berjejer jadi 💣, 5 berjejer jadi 🌈.</p>
+<button id="go">Main</button><button class="kecil" id="reset" hidden>Ulang dari level 1</button></div>
+<script>
+const $=id=>document.getElementById(id), W=7,H=8, src=n=>`img/${n}.webp`, wait=ms=>new Promise(r=>setTimeout(r,ms));
+const seq=(p,l)=>l.map(i=>p+i);
+// 6 kelompok; tiap level ganti ekspresi sehingga semua stiker kebagian
+const POOL=[seq('sekolah',[2,7,6,3,9]),seq('tuxedo',[3,6,8,5,1]),seq('batik',[2,4,6,8]),seq('wanita',[2,7,4,6]),seq('sekolah',[5,1,4,8]),seq('tuxedo',[9,2,4,7])];
+const COL=['#e03131','#343a40','#1c7ed6','#9c36b5','#f59f00','#2f9e44'];
+const PUJI=['batik7','batik5','batik3','batik9'];
+let b=[],level=1,moves,score,target,busy=true,sel=null,types=5,idle,sound=true,ac;
+const save={get(){try{return +localStorage.getItem('s3_level')||1}catch{return 1}},set(v){try{localStorage.setItem('s3_level',v)}catch{}}};
+// semua bunyi lewat kompresor supaya keras tapi tidak pecah
+let bus;function out(){if(!bus){bus=ac.createDynamicsCompressor();bus.threshold.value=-12;bus.ratio.value=8;bus.connect(ac.destination)}return bus}
+function beep(f,d=.1){if(!sound||!ac)return;const o=ac.createOscillator(),g=ac.createGain();o.type='triangle';o.frequency.value=f;g.gain.setValueAtTime(.7,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+d);o.connect(g).connect(out());o.start();o.stop(ac.currentTime+d)}
+// Musik latar asli: melodi + bass + ketukan, berulang 8 birama
+const MEL=[76,0,79,76,72,0,74,76, 77,0,81,77,74,0,76,77, 79,0,76,79,84,0,81,79, 77,76,74,72,74,0,79,0,
+ 76,0,79,76,72,0,74,76, 81,0,84,81,77,0,81,84, 83,0,79,83,86,0,83,79, 84,0,79,76,72,0,0,0];
+const BASS=[48,53,48,55,48,53,55,48];
+let music=true,step=0,next=0;
+function note(m,t,d,type,v){const o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.value=440*2**((m-69)/12);g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(v,t+.02);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g).connect(out());o.start(t);o.stop(t+d+.02)}
+function play(){if(!ac||!music||ac.state!=='running')return;if(next<ac.currentTime)next=ac.currentTime+.05;
+ while(next<ac.currentTime+.2){const i=step%64,root=BASS[i/8|0];if(MEL[i])note(MEL[i],next,.24,'triangle',.25);if(i%2===0)note(root+(i%4?7:0),next,.2,'triangle',.35);if(i%4===2)note(108,next,.03,'square',.035);step++;next+=.2}}
+setInterval(play,50);
+document.addEventListener('visibilitychange',()=>{if(ac)document.hidden?ac.suspend():ac.resume()});
+const rnd=()=>Math.random()*types|0, at=(x,y)=>x>=0&&x<W&&y>=0&&y<H?b[y][x]:null;
+function face(t){const n=POOL[t.k][(level-1)%POOL[t.k].length];t.el.firstChild.style.cssText=`--c:${COL[t.k]};--img:url("${src(n)}")`}
+function tile(k,x,y,from=y){const el=document.createElement('div');el.className='t';el.innerHTML='<i></i>';const t={k,el,sp:null};face(t);place(t,x,from);$('board').append(el);return t}
+function place(t,x,y){t.el.style.setProperty('--x',x);t.el.style.setProperty('--y',y)}
+// cari deretan 3+
+function runs(){const out=[];for(const dir of[0,1])for(let a=0;a<(dir?W:H);a++){const len=dir?H:W;let i=0;while(i<len){const get=j=>dir?at(a,j):at(j,a),f=get(i);let j=i+1;while(j<len&&f&&!f.sp?.startsWith('pel')&&get(j)&&get(j).k===f.k&&get(j).sp!=='pel')j++;if(j-i>=3)out.push([...Array(j-i)].map((_,n)=>dir?[a,i+n]:[i+n,a]));i=j}}return out}
+const swapData=(p,q)=>{const t=b[p[1]][p[0]];b[p[1]][p[0]]=b[q[1]][q[0]];b[q[1]][q[0]]=t;place(b[p[1]][p[0]],...p);place(t,...q)};
+function findMove(){for(let y=0;y<H;y++)for(let x=0;x<W;x++){if(b[y][x].sp==='pel')return[[x,y],x?[x-1,y]:[x+1,y]];for(const q of[[x+1,y],[x,y+1]]){if(!at(...q))continue;const sw=()=>{const t=b[y][x];b[y][x]=b[q[1]][q[0]];b[q[1]][q[0]]=t};sw();const ok=runs().length;sw();if(ok)return[[x,y],q]}}return null}
+function newBoard(){$('board').innerHTML='';b=[];for(let y=0;y<H;y++){b[y]=[];for(let x=0;x<W;x++){let k;do k=rnd();while((x>1&&b[y][x-1].k===k&&b[y][x-2].k===k)||(y>1&&b[y-1][x].k===k&&b[y-2][x].k===k));b[y][x]=tile(k,x,y)}}if(!findMove())newBoard()}
+function hud(){$('lv').textContent=level;$('mv').textContent=moves;$('sc').textContent=score+' / '+target;$('fill').style.width=Math.min(100,score/target*100)+'%'}
+async function praise(n){const p=$('pop');p.src=src(PUJI[Math.min(n,PUJI.length-1)]);p.classList.add('on');beep(1046,.3);await wait(650);p.classList.remove('on')}
+async function clear(set,keep,combo){
+ // ledakan berantai dari tile spesial
+ for(const key of set){const[x,y]=key.split(',').map(Number),t=b[y][x];if(!t)continue;
+  if(t.sp==='bom')for(let dy=-1;dy<2;dy++)for(let dx=-1;dx<2;dx++)if(at(x+dx,y+dy))set.add(`${x+dx},${y+dy}`);
+  if(t.sp==='pel')b.flat().forEach((o,i)=>{if(o&&o.k===t.k)set.add(`${i%W},${i/W|0}`)})}
+ for(const[key,sp]of keep){set.delete(key);const[x,y]=key.split(',').map(Number),t=b[y][x];t.sp=sp;t.el.className='t '+sp}
+ for(const key of set){const[x,y]=key.split(',').map(Number);b[y][x].el.classList.add('gone')}
+ score+=set.size*20*combo;hud();beep(400+combo*120);await wait(220);
+ for(const key of set){const[x,y]=key.split(',').map(Number);b[y][x].el.remove();b[y][x]=null}
+ const fresh=[];for(let x=0;x<W;x++){let to=H-1;for(let y=H-1;y>=0;y--)if(b[y][x]){const t=b[y][x];b[y][x]=null;b[to][x]=t;place(t,x,to);to--}const n=to+1;for(;to>=0;to--){b[to][x]=tile(rnd(),x,to,to-n);fresh.push([b[to][x],x,to])}}
+ $('board').offsetHeight;fresh.forEach(([t,x,y])=>place(t,x,y));await wait(260)}
+async function resolve(moved){let combo=0,r;while((r=runs()).length){combo++;const set=new Set(),keep=new Map();
+  for(const run of r){const keys=run.map(p=>p.join());keys.forEach(k=>set.add(k));if(run.length>=4){const k=keys.find(k=>moved.includes(k))||keys[1];const[x,y]=k.split(',');if(!b[y][x].sp)keep.set(k,run.length>4?'pel':'bom')}}
+  await clear(set,keep,combo)}
+ if(combo>=2||(combo&&moved.big))praise(combo-2<0?0:combo-2)}
+async function swap(p,q){if(busy||Math.abs(p[0]-q[0])+Math.abs(p[1]-q[1])!==1)return;busy=true;stopHint();swapData(p,q);await wait(230);
+ const A=at(...q),B=at(...p),pel=A.sp==='pel'?[A,q,B]:B.sp==='pel'?[B,p,A]:null;
+ if(pel){moves--;const[me,pos,other]=pel,set=new Set([pos.join()]);me.sp=null;b.flat().forEach((o,i)=>{if(o.k===other.k||other.sp==='pel')set.add(`${i%W},${i/W|0}`)});await clear(set,new Map(),1);await resolve([]);praise(2)}
+ else{const moved=[p.join(),q.join()];moved.big=runs().some(r=>r.length>3);if(!runs().length){beep(140,.2);swapData(p,q);await wait(230);busy=false;return startHint()}moves--;await resolve(moved)}
+ hud();if(score>=target)return end(true);if(moves<=0)return end(false);
+ while(!findMove())newBoard();busy=false;startHint()}
+function stopHint(){clearTimeout(idle);document.querySelectorAll('.hint').forEach(e=>e.classList.remove('hint'))}
+function startHint(){stopHint();idle=setTimeout(()=>findMove()?.forEach(p=>at(...p).el.classList.add('hint')),6000)}
+function begin(){types=level<4?5:6;score=0;moves=20;target=Math.min(800+level*200,4000);newBoard();hud();$('panel').hidden=true;busy=false;startHint()}
+function end(win){stopHint();if(win){level++;save.set(level)}$('title').textContent=win?`Level ${level-1} lolos!`:'Langkah habis';$('face').src=src(win?['tuxedo8','sekolah6','wanita6','batik5'][level%4]:'sekolah7');
+ $('msg').textContent=`Skor ${score} dari target ${target}`;$('go').textContent=win?`Lanjut level ${level}`:'Coba lagi';$('reset').hidden=false;setTimeout(()=>$('panel').hidden=false,800)}
+let from=null,px,py;
+const cell=e=>{const r=$('board').getBoundingClientRect(),s=r.width/W;return[(e.clientX-r.left)/s|0,(e.clientY-r.top)/s|0]};
+function unsel(){sel&&at(...sel)?.el.classList.remove('sel');sel=null}
+$('board').onpointerdown=e=>{if(busy)return;from=cell(e);px=e.clientX;py=e.clientY;$('board').setPointerCapture(e.pointerId)};
+$('board').onpointermove=e=>{if(!from)return;const dx=e.clientX-px,dy=e.clientY-py;if(Math.hypot(dx,dy)<18)return;const q=Math.abs(dx)>Math.abs(dy)?[from[0]+Math.sign(dx),from[1]]:[from[0],from[1]+Math.sign(dy)];const p=from;from=null;unsel();if(at(...q))swap(p,q)};
+$('board').onpointerup=()=>{if(!from||busy)return;const q=from;from=null;if(sel&&Math.abs(sel[0]-q[0])+Math.abs(sel[1]-q[1])===1){const p=sel;unsel();swap(p,q)}else{unsel();sel=q;at(...q).el.classList.add('sel')}};
+$('go').onclick=()=>{ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume();begin()};
+$('reset').onclick=()=>{level=1;save.set(1);begin()};
+$('mus').onclick=()=>{music=!music;$('mus').textContent='Musik: '+(music?'nyala':'mati');ac=ac||new(window.AudioContext||window.webkitAudioContext)();ac.resume()};
+$('snd').onclick=()=>{sound=!sound;$('snd').textContent='Suara: '+(sound?'nyala':'mati')};
+level=save.get();$('face').src=src('sekolah6');if(level>1){$('go').textContent=`Lanjut level ${level}`;$('reset').hidden=false}
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js');
+</script></body></html>

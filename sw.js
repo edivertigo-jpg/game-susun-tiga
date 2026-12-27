@@ -1,0 +1,5 @@
+// Naikkan versi setiap kali ada perubahan file
+const V='s3-v3', F=["./", "index.html", "manifest.webmanifest", "icon-192.png", "icon-512.png", "img/batik1.webp", "img/batik2.webp", "img/batik3.webp", "img/batik4.webp", "img/batik5.webp", "img/batik6.webp", "img/batik7.webp", "img/batik8.webp", "img/batik9.webp", "img/sekolah1.webp", "img/sekolah2.webp", "img/sekolah3.webp", "img/sekolah4.webp", "img/sekolah5.webp", "img/sekolah6.webp", "img/sekolah7.webp", "img/sekolah8.webp", "img/sekolah9.webp", "img/tuxedo1.webp", "img/tuxedo2.webp", "img/tuxedo3.webp", "img/tuxedo4.webp", "img/tuxedo5.webp", "img/tuxedo6.webp", "img/tuxedo7.webp", "img/tuxedo8.webp", "img/tuxedo9.webp", "img/wanita1.webp", "img/wanita2.webp", "img/wanita3.webp", "img/wanita4.webp", "img/wanita5.webp", "img/wanita6.webp", "img/wanita7.webp", "img/wanita8.webp", "img/wanita9.webp"];
+self.addEventListener('install',e=>e.waitUntil(caches.open(V).then(c=>c.addAll(F)).then(()=>skipWaiting())));
+self.addEventListener('activate',e=>e.waitUntil(clients.claim()));
+self.addEventListener('fetch',e=>e.respondWith(caches.open(V).then(c=>c.match(e.request)).then(r=>r||fetch(e.request))));
